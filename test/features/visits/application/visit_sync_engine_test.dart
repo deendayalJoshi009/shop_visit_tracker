@@ -85,6 +85,26 @@ class BlockingRemote implements VisitRemoteApi {
   }
 }
 
+class FaultingRepository extends SqfliteVisitRepository {
+  FaultingRepository(super.local);
+
+  bool failNextQuery = false;
+  Completer<void>? queryGate;
+
+  @override
+  Future<List<Visit>> dueForSync(
+    DateTime now, {
+    bool includeFailedEarly = false,
+  }) async {
+    if (failNextQuery) {
+      failNextQuery = false;
+      if (queryGate case final gate?) await gate.future;
+      throw StateError('Queue query failed');
+    }
+    return await super.dueForSync(now, includeFailedEarly: includeFailedEarly);
+  }
+}
+
 void main() {
   sqfliteFfiInit();
 
@@ -333,5 +353,89 @@ void main() {
     expect(stored.retryCount, 1);
     expect(stored.lastError, contains('TimeoutException'));
     blocking.gate.complete();
+  });
+
+  test('network loss during a batch leaves the next visit pending', () async {
+    final blocking = BlockingRemote();
+    final worker = await start(api: blocking);
+    final first = visit(1);
+    final second = visit(2);
+    await repository.save(first);
+    await repository.save(second);
+    final running = worker.requestSync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(blocking.attempts, 1);
+    connectivity.setOnline(false);
+    blocking.gate.complete();
+    await running;
+    expect((await repository.getById(first.id))!.syncStatus, SyncStatus.synced);
+    expect(
+      (await repository.getById(second.id))!.syncStatus,
+      SyncStatus.pending,
+    );
+    connectivity.setOnline(true);
+    await Future<void>.delayed(Duration.zero);
+    await worker.requestSync();
+    expect(
+      (await repository.getById(second.id))!.syncStatus,
+      SyncStatus.synced,
+    );
+  });
+
+  test(
+    'background queue error is reported and a later trigger recovers',
+    () async {
+      final faulting = FaultingRepository(local);
+      repository = faulting;
+      final reported = Completer<Object>();
+      final worker = VisitSyncEngine(
+        repository: repository,
+        remote: remote,
+        connectivity: connectivity,
+        clock: clock.call,
+        scheduler: scheduler,
+        reportBackgroundError: (error, stackTrace) => reported.complete(error),
+      );
+      engine = worker;
+      await worker.start();
+      faulting.failNextQuery = true;
+      final entry = visit(1);
+      await worker.saveVisit(entry);
+      expect(await reported.future, isA<StateError>());
+      expect(
+        (await repository.getById(entry.id))!.syncStatus,
+        SyncStatus.pending,
+      );
+      await worker.requestSync();
+      expect(
+        (await repository.getById(entry.id))!.syncStatus,
+        SyncStatus.synced,
+      );
+    },
+  );
+
+  test('disposal handles a failed in-flight worker', () async {
+    final faulting = FaultingRepository(local);
+    repository = faulting;
+    final errors = <Object>[];
+    final worker = VisitSyncEngine(
+      repository: repository,
+      remote: remote,
+      connectivity: connectivity,
+      clock: clock.call,
+      scheduler: scheduler,
+      reportBackgroundError: (error, stackTrace) => errors.add(error),
+    );
+    engine = worker;
+    await worker.start();
+    faulting.failNextQuery = true;
+    faulting.queryGate = Completer<void>();
+    await worker.saveVisit(visit(1));
+    final failed = expectLater(worker.requestSync(), throwsStateError);
+    final disposal = worker.dispose();
+    faulting.queryGate!.complete();
+    await failed;
+    await disposal;
+    expect(errors, isNotEmpty);
   });
 }

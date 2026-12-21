@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,7 +30,14 @@ class _SyncBootstrapState extends ConsumerState<SyncBootstrap>
       unawaited(
         ref
             .read(visitSyncEngineProvider.future)
-            .then((engine) => engine.onForegroundResume()),
+            .then((engine) => engine.onForegroundResume())
+            .catchError((Object error, StackTrace stackTrace) {
+              developer.log(
+                'Foreground visit sync failed',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }),
       );
     }
   }

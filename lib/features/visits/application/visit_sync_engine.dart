@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:math';
 
 import '../../../core/network/connectivity_service.dart';
@@ -16,6 +17,7 @@ class VisitSyncEngine {
     required this.connectivity,
     DateTime Function()? clock,
     SyncScheduler? scheduler,
+    this.reportBackgroundError,
     this.requestTimeout = const Duration(seconds: 10),
   }) : clock = clock ?? DateTime.now,
        scheduler = scheduler ?? const TimerSyncScheduler();
@@ -26,6 +28,8 @@ class VisitSyncEngine {
   final DateTime Function() clock;
   final SyncScheduler scheduler;
   final Duration requestTimeout;
+  final void Function(Object error, StackTrace stackTrace)?
+  reportBackgroundError;
 
   StreamSubscription<bool>? _connectivitySubscription;
   ScheduledSync? _retryTimer;
@@ -47,19 +51,36 @@ class VisitSyncEngine {
     if (_disposed) return;
     _connectivitySubscription = connectivity.changes.listen((available) {
       if (available) {
-        unawaited(requestSync());
+        _requestInBackground();
       } else {
         _retryTimer?.cancel();
         _retryTimer = null;
       }
-    });
+    }, onError: _reportError);
     await requestSync();
   }
 
   /// Future UI code should use this to persist and trigger a new visit.
   Future<void> saveVisit(Visit visit) async {
     await repository.save(visit);
-    unawaited(requestSync());
+    _requestInBackground();
+  }
+
+  void _requestInBackground() {
+    unawaited(requestSync().then<void>((_) {}, onError: _reportError));
+  }
+
+  void _reportError(Object error, StackTrace stackTrace) {
+    final reporter = reportBackgroundError;
+    if (reporter != null) {
+      reporter(error, stackTrace);
+    } else {
+      developer.log(
+        'Background visit sync failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> onForegroundResume() => requestSync();
@@ -73,7 +94,7 @@ class VisitSyncEngine {
     _includeFailedEarly |= includeFailedEarly;
     return _worker ??= _drain().whenComplete(() {
       _worker = null;
-      if (_requested && !_disposed) unawaited(requestSync());
+      if (_requested && !_disposed) _requestInBackground();
     });
   }
 
@@ -108,9 +129,11 @@ class VisitSyncEngine {
       updatedAt: attemptAt,
       lastSyncAttemptAt: attemptAt,
     );
+    if (_disposed) return;
     try {
       await remote.upload(visit).timeout(requestTimeout);
     } catch (error) {
+      if (_disposed) return;
       final retryCount = visit.retryCount + 1;
       final failedAt = clock();
       await repository.updateSyncMetadata(
@@ -124,6 +147,7 @@ class VisitSyncEngine {
       );
       return;
     }
+    if (_disposed) return;
     final syncedAt = clock();
     await repository.updateSyncMetadata(
       visit.id,
@@ -154,14 +178,18 @@ class VisitSyncEngine {
     final delay = Duration(
       milliseconds: max(0, earliest.difference(now).inMilliseconds),
     );
-    _retryTimer = scheduler.schedule(delay, () => unawaited(requestSync()));
+    _retryTimer = scheduler.schedule(delay, _requestInBackground);
   }
 
   Future<void> dispose() async {
     _disposed = true;
     _retryTimer?.cancel();
     _retryTimer = null;
-    await _connectivitySubscription?.cancel();
-    await _worker;
+    try {
+      await _connectivitySubscription?.cancel();
+      await _worker;
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace);
+    }
   }
 }

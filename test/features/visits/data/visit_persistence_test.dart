@@ -96,6 +96,31 @@ void main() {
     );
   });
 
+  test('concurrent inserts with one ID cannot overwrite each other', () async {
+    final original = visit(1, DateTime(2026, 12, 20));
+    final conflicting = original.copyWith(shopName: 'Other Shop');
+    Future<bool> attempt(Visit value) async {
+      try {
+        await repository.save(value);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    final results = await Future.wait([
+      attempt(original),
+      attempt(conflicting),
+    ]);
+    expect(results.where((success) => success), hasLength(1));
+    final stored = await repository.getById(original.id);
+    expect(stored!.shopName, anyOf('Corner Shop 1', 'Other Shop'));
+    expect(
+      await repository.getTodayVisits(DateTime(2026, 12, 20, 12)),
+      hasLength(1),
+    );
+  });
+
   test('visits survive closing and reopening the file database', () async {
     final original = visit(2, DateTime.utc(2026, 12, 20, 12));
     await repository.save(original);
@@ -121,6 +146,10 @@ void main() {
         visit(3, today).id,
         visit(2, today).id,
       ]);
+      final nextDay = await repository.getTodayVisits(
+        DateTime(2026, 12, 21, 12),
+      );
+      expect(nextDay.map((row) => row.id), [visit(4, today).id]);
     },
   );
 

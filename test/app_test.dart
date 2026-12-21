@@ -120,9 +120,15 @@ class TestRepository implements VisitRepository {
 class TestConnectivity implements ConnectivityService {
   final controller = StreamController<bool>.broadcast();
   bool online = false;
+  Completer<bool>? initialCheck;
+
+  void setOnline(bool value) {
+    online = value;
+    controller.add(value);
+  }
 
   @override
-  Future<bool> get isAvailable async => online;
+  Future<bool> get isAvailable => initialCheck?.future ?? Future.value(online);
 
   @override
   Stream<bool> get changes => controller.stream;
@@ -265,5 +271,55 @@ void main() {
     expect(find.text('Corner Shop'), findsOneWidget);
     expect(find.text('Log Visit'), findsOneWidget);
     expect(repository.visits, isEmpty);
+  });
+
+  testWidgets('long visit details fit on a small screen', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final entry = Visit.newVisit(
+      shopName: 'A very long neighborhood shop name that should not overflow',
+      outcome: VisitOutcome.followUpNeeded,
+      note:
+          'A long note about the visit that should remain readable even on a small screen. ' *
+          3,
+    ).copyWith(syncStatus: SyncStatus.failed);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+            child: SingleChildScrollView(
+              child: VisitCard(visit: entry, onRetry: () {}),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('network event during initial check keeps the latest indicator', (
+    tester,
+  ) async {
+    connectivity.initialCheck = Completer<bool>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          visitRepositoryProvider.overrideWith((ref) async => repository),
+          connectivityServiceProvider.overrideWith((ref) => connectivity),
+          visitSyncEngineProvider.overrideWith((ref) async => engine),
+        ],
+        child: const ShopVisitTrackerApp(),
+      ),
+    );
+    await tester.pump();
+    connectivity.setOnline(true);
+    connectivity.initialCheck!.complete(false);
+    connectivity.initialCheck = null;
+    await tester.pumpAndSettle();
+    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('Offline'), findsNothing);
   });
 }

@@ -12,9 +12,11 @@ abstract class ConnectivityService {
 class DeviceConnectivityService implements ConnectivityService {
   DeviceConnectivityService({Connectivity? connectivity})
     : _connectivity = connectivity ?? Connectivity() {
-    _subscription = _connectivity.onConnectivityChanged.listen((results) {
-      _changes.add(_available(results));
-    });
+    _subscription = _connectivity.onConnectivityChanged.listen(
+      (results) => _changes.add(_available(results)),
+      onError: (Object error, StackTrace stackTrace) =>
+          _changes.addError(error, stackTrace),
+    );
   }
 
   final Connectivity _connectivity;

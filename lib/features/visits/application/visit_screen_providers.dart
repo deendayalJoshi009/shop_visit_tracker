@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/visit.dart';
@@ -12,8 +14,32 @@ final todayVisitsProvider = StreamProvider.autoDispose
 
 final connectivityAvailabilityProvider = StreamProvider.autoDispose<bool>((
   ref,
-) async* {
+) {
   final service = ref.watch(connectivityServiceProvider);
-  yield await service.isAvailable;
-  yield* service.changes;
+  late final StreamController<bool> controller;
+  StreamSubscription<bool>? subscription;
+  var eventObserved = false;
+  bool? lastValue;
+
+  void emit(bool available) {
+    if (controller.isClosed || available == lastValue) return;
+    lastValue = available;
+    controller.add(available);
+  }
+
+  controller = StreamController<bool>(
+    onListen: () {
+      subscription = service.changes.listen((available) {
+        eventObserved = true;
+        emit(available);
+      }, onError: controller.addError);
+      unawaited(
+        service.isAvailable.then<void>((available) {
+          if (!eventObserved) emit(available);
+        }, onError: controller.addError),
+      );
+    },
+    onCancel: () => subscription?.cancel(),
+  );
+  return controller.stream;
 });

@@ -27,18 +27,16 @@ class VisitCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    visit.shopName,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
+                Text(
+                  visit.shopName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(height: 8),
                 Semantics(
                   label: 'Sync status: $label',
                   child: Chip(
@@ -61,19 +59,26 @@ class VisitCard extends StatelessWidget {
               Text(note, maxLines: 3, overflow: TextOverflow.ellipsis),
             ],
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(
-                  Icons.access_time,
-                  size: 16,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.access_time,
+                      size: 16,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      DateFormat.jm().format(visit.createdAt.toLocal()),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  DateFormat.jm().format(visit.createdAt.toLocal()),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const Spacer(),
                 if (status == SyncStatus.failed)
                   TextButton.icon(
                     onPressed: onRetry,
