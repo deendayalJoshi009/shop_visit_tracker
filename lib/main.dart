@@ -2,8 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'features/visits/application/sync_bootstrap.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: ShopVisitTrackerApp()));
+  runApp(
+    const ProviderScope(child: SyncBootstrap(child: ShopVisitTrackerApp())),
+  );
 }
