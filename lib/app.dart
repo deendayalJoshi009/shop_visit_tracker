@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/theme/app_theme.dart';
+import 'features/visits/presentation/screens/today_visits_screen.dart';
 
 class ShopVisitTrackerApp extends StatelessWidget {
   const ShopVisitTrackerApp({super.key});
@@ -11,10 +12,7 @@ class ShopVisitTrackerApp extends StatelessWidget {
       title: 'Shop Visit Tracker',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: Scaffold(
-        appBar: AppBar(title: Text('Shop Visit Tracker')),
-        body: const Center(child: Text('Project foundation ready')),
-      ),
+      home: const TodayVisitsScreen(),
     );
   }
 }
