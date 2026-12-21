@@ -1,10 +1,8 @@
-import 'package:equatable/equatable.dart';
-
 import 'sync_status.dart';
 import 'visit_outcome.dart';
 
 /// A locally persisted shop visit, including its upload metadata.
-class Visit extends Equatable {
+class Visit {
   const Visit({
     required this.id,
     required this.shopName,
@@ -30,10 +28,4 @@ class Visit extends Equatable {
   final DateTime? nextRetryAt;
   final String? lastError;
   final DateTime? syncedAt;
-
-  @override
-  List<Object?> get props => [
-    id, shopName, outcome, note, createdAt, syncStatus, attemptCount,
-    lastAttemptAt, nextRetryAt, lastError, syncedAt,
-  ];
 }
