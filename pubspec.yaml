@@ -1,5 +1,5 @@
 name: shop_visit_tracker
-description: "A new Flutter project."
+description: "Offline-first shop visit tracker for field agents."
 publish_to: 'none'
 version: 0.1.0+1
 
